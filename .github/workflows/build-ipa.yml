@@ -1,0 +1,43 @@
+name: Build VillagerFlyer IPA
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-ipa:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode Project
+        run: xcodegen generate
+
+      - name: Build Unsigned Archive
+        run: |
+          xcodebuild -project VillagerFlyer.xcodeproj \
+            -scheme VillagerFlyer \
+            -configuration Release \
+            -sdk iphoneos \
+            -archivePath build/VillagerFlyer.xcarchive \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            archive
+
+      - name: Package Unsigned IPA
+        run: |
+          mkdir -p build/Payload
+          cp -r build/VillagerFlyer.xcarchive/Products/Applications/VillagerFlyer.app build/Payload/
+          cd build && zip -r VillagerFlyer-unsigned.ipa Payload
+
+      - name: Upload IPA Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: VillagerFlyer-IPA
+          path: build/VillagerFlyer-unsigned.ipa
