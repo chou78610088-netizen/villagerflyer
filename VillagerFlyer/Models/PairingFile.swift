@@ -8,12 +8,15 @@ struct PairingFileInfo: Codable, Equatable {
 }
 
 final class PairingStorage {
-    static let appGroupID = "group.com.yourname.villagerflyer"
     private static let fileName = "device_rppairing.plist"
     private static let metadataKey = "pairing_metadata_v1"
 
-    private static var sharedContainerURL: URL? {
-        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupID)
+    static func pairingFileURL() -> URL? {
+        guard let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
+            return nil
+        }
+        try? FileManager.default.createDirectory(at: appSupport, withIntermediateDirectories: true)
+        return appSupport.appendingPathComponent(fileName)
     }
 
     static func savePairingData(_ data: Data, originalName: String) throws -> PairingFileInfo {
@@ -24,10 +27,12 @@ final class PairingStorage {
             ])
         }
 
-        if let containerURL = sharedContainerURL {
-            let targetURL = containerURL.appendingPathComponent(fileName)
-            try data.write(to: targetURL, options: .atomic)
+        guard let targetURL = pairingFileURL() else {
+            throw NSError(domain: "PairingStorage", code: 1002, userInfo: [
+                NSLocalizedDescriptionKey: "無法取得 App 儲存目錄。"
+            ])
         }
+        try data.write(to: targetURL, options: .atomic)
 
         let info = PairingFileInfo(
             fileName: originalName,
@@ -42,14 +47,17 @@ final class PairingStorage {
     }
 
     static func loadMetadata() -> PairingFileInfo? {
-        guard let data = UserDefaults.standard.data(forKey: metadataKey) else { return nil }
+        guard let url = pairingFileURL(),
+              FileManager.default.fileExists(atPath: url.path),
+              let data = UserDefaults.standard.data(forKey: metadataKey) else {
+            return nil
+        }
         return try? JSONDecoder().decode(PairingFileInfo.self, from: data)
     }
 
     static func clearPairingData() {
-        if let containerURL = sharedContainerURL {
-            let targetURL = containerURL.appendingPathComponent(fileName)
-            try? FileManager.default.removeItem(at: targetURL)
+        if let url = pairingFileURL() {
+            try? FileManager.default.removeItem(at: url)
         }
         UserDefaults.standard.removeObject(forKey: metadataKey)
     }
