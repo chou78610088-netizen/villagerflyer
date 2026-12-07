@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDisplayName</key>
+    <string>村民飛行器</string>
+    <key>NSLocationWhenInUseUsageDescription</key>
+    <string>用於在地圖上顯示目前位置並對照模擬定位結果。</string>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>用於透過本機迴路與裝置開發者服務建立連線。</string>
+    <key>UIBackgroundModes</key>
+    <array>
+        <string>location</string>
+    </array>
+</dict>
+</plist>
