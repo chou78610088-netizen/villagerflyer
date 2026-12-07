@@ -18,7 +18,7 @@ jobs:
           unzip -q idevice-xcframework-v0.1.68.zip
           mkdir -p Frameworks
           mv swift/IDevice.xcframework Frameworks/
-          find Frameworks/IDevice.xcframework -name "idevice.h" -exec grep -n -C 2 -E "rp_pairing_file_read|tunnel_create_rppairing|remote_server_connect_rsd|location_simulation_" {} + || true
+                    find Frameworks/IDevice.xcframework/ios-arm64 -name "idevice.h" -exec grep -n -A 10 "tunnel_create_rppairing(" {} + ; find Frameworks/IDevice.xcframework/ios-arm64 -name "idevice.h" -exec grep -n -E "void (idevice_error|rp_pairing_file|remote_server|adapter|rsd_handshake)_free" {} + || true
 
       - name: Install XcodeGen
         run: brew install xcodegen
