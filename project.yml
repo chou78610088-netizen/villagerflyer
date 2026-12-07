@@ -13,6 +13,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.yourname.villagerflyer
         INFOPLIST_FILE: VillagerFlyer/Info.plist
+        GENERATE_INFOPLIST_FILE: YES
         CODE_SIGN_ENTITLEMENTS: VillagerFlyer/VillagerFlyer.entitlements
         MARKETING_VERSION: "1.0.0"
         CURRENT_PROJECT_VERSION: "1"
@@ -27,6 +28,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.yourname.villagerflyer.LocalTunnelExtension
         INFOPLIST_FILE: LocalTunnelExtension/Info.plist
+        GENERATE_INFOPLIST_FILE: YES
         CODE_SIGN_ENTITLEMENTS: LocalTunnelExtension/LocalTunnelExtension.entitlements
         MARKETING_VERSION: "1.0.0"
         CURRENT_PROJECT_VERSION: "1"
