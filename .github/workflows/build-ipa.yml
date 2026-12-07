@@ -12,6 +12,14 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Download IDevice XCFramework
+        run: |
+          curl -fLO https://github.com/jkcoxson/idevice/releases/download/v0.1.68/idevice-xcframework-v0.1.68.zip
+          unzip -q idevice-xcframework-v0.1.68.zip
+          mkdir -p Frameworks
+          mv swift/IDevice.xcframework Frameworks/
+          find Frameworks/IDevice.xcframework -name "idevice.h" -exec grep -n -C 2 -E "rp_pairing_file_read|tunnel_create_rppairing|remote_server_connect_rsd|location_simulation_" {} + || true
+
       - name: Install XcodeGen
         run: brew install xcodegen
 
