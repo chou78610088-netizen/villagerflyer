@@ -3,7 +3,9 @@ import UniformTypeIdentifiers
 
 struct PairingSettingsView: View {
     @EnvironmentObject private var controller: LocationSimulationController
-    @EnvironmentObject private var tunnelManager: LocalTunnelManager
+
+    @AppStorage("tunnel_ip") private var tunnelIP: String = "10.7.0.1"
+    @AppStorage("tunnel_port") private var tunnelPort: Int = 49152
 
     @State private var pairingInfo: PairingFileInfo? = PairingStorage.loadMetadata()
     @State private var showingImporter: Bool = false
@@ -13,35 +15,20 @@ struct PairingSettingsView: View {
         NavigationStack {
             Form {
                 Section("執行引擎模式") {
-                    Toggle("預覽測試模式（不需接裝置通道）", isOn: $controller.usePreviewEngine)
-                    Text("關閉預覽模式後，將改由 RemoteXPC + 本機 VPN 通道對系統注入位置（需依 README 完成 idevice 整合）。")
+                    Toggle("預覽測試模式（不改系統 GPS）", isOn: $controller.usePreviewEngine)
+                    Text("關閉預覽模式並開啟 LocalDevVPN 後，將透過 RemoteXPC 真正修改整支 iPhone 的 GPS 定位。")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
 
-                Section("本機 VPN 通道 (Local Tunnel)") {
-                    HStack {
-                        Text("通道狀態")
-                        Spacer()
-                        Text(tunnelManager.statusText)
-                            .foregroundStyle(.secondary)
-                    }
-
-                    HStack {
-                        Button("啟動通道") {
-                            tunnelManager.startTunnel()
-                        }
-                        Spacer()
-                        Button("中斷通道", role: .destructive) {
-                            tunnelManager.stopTunnel()
-                        }
-                    }
-
-                    if let error = tunnelManager.lastError {
-                        Text(error)
-                            .font(.caption)
-                            .foregroundStyle(.red)
-                    }
+                Section("LocalDevVPN 連線設定") {
+                    TextField("隧道 IP（預設 10.7.0.1）", text: $tunnelIP)
+                        .keyboardType(.decimalPad)
+                    TextField("連接埠（預設 49152）", value: $tunnelPort, format: .number)
+                        .keyboardType(.numberPad)
+                    Text("請先至 App Store 安裝免費的 LocalDevVPN 並開啟 VPN 連線，再回到此處傳送座標。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
 
                 Section("RPPairing 配對檔") {
@@ -58,8 +45,12 @@ struct PairingSettingsView: View {
                             .foregroundStyle(.secondary)
                     }
 
-                    Button("匯入 RPPairing 檔案 (.plist)") {
+                    Button("從檔案匯入 RPPairing (.plist)") {
                         showingImporter = true
+                    }
+
+                    Button("從剪貼簿貼上 RPPairing 內容") {
+                        pasteFromClipboard()
                     }
                 }
             }
@@ -97,6 +88,20 @@ struct PairingSettingsView: View {
             }
         case .failure(let error):
             alertMessage = "選取檔案失敗：\(error.localizedDescription)"
+        }
+    }
+
+    private func pasteFromClipboard() {
+        guard let text = UIPasteboard.general.string,
+              let data = text.data(using: .utf8) else {
+            alertMessage = "剪貼簿中沒有文字內容。"
+            return
+        }
+        do {
+            pairingInfo = try PairingStorage.savePairingData(data, originalName: "clipboard_rppairing.plist")
+            alertMessage = "已從剪貼簿成功匯入配對檔！"
+        } catch {
+            alertMessage = "匯入失敗：\(error.localizedDescription)"
         }
     }
 }
