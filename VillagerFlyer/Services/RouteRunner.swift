@@ -7,6 +7,7 @@ final class LocationSimulationController: ObservableObject {
     @Published var currentSimulatedPoint: LocationPoint?
     @Published var isSimulating: Bool = false
     @Published var isRouteRunning: Bool = false
+    @Published var isRandomWalking: Bool = false
     @Published var routeProgress: Double = 0
     @Published var statusMessage: String = "尚未啟動模擬定位"
     @Published var usePreviewEngine: Bool = true
@@ -55,9 +56,8 @@ final class LocationSimulationController: ObservableObject {
             repeat {
                 for index in 0..<(waypoints.count - 1) {
                     if Task.isCancelled { break }
-                    let start = waypoints[index]
-                    let end = waypoints[index + 1]
-                    await moveBetween(start: start, end: end, baseSpeed: speedMetersPerSecond)
+                    let completed = await moveBetween(start: waypoints[index], end: waypoints[index + 1], baseSpeed: speedMetersPerSecond)
+                    if !completed { break }
                     routeProgress = Double(index + 1) / Double(waypoints.count - 1)
                 }
             } while loop && !Task.isCancelled
@@ -69,42 +69,72 @@ final class LocationSimulationController: ObservableObject {
         }
     }
 
+    func startRandomWalk(center: LocationPoint, radiusKm: Double, speedKmh: Double) {
+        let clampedRadiusMeters = min(max(radiusKm, 0.05), 20.0) * 1000.0
+        let speedMps = min(max(speedKmh, 0.5), 30.0) / 3.6
+        stopRouteOnly()
+        isRandomWalking = true
+        isSimulating = true
+
+        routeTask = Task {
+            var current = currentSimulatedPoint ?? center
+            while !Task.isCancelled {
+                let next = randomPoint(around: center, radiusMeters: clampedRadiusMeters)
+                let ok = await moveBetween(start: current, end: next, baseSpeed: speedMps)
+                if !ok { break }
+                current = next
+            }
+        }
+    }
+
     func stopRouteOnly() {
         routeTask?.cancel()
         routeTask = nil
         isRouteRunning = false
+        isRandomWalking = false
         routeProgress = 0
     }
 
-    private func moveBetween(start: LocationPoint, end: LocationPoint, baseSpeed: Double) async {
+    private func randomPoint(around center: LocationPoint, radiusMeters: Double) -> LocationPoint {
+        let dist = sqrt(Double.random(in: 0.05...1.0)) * radiusMeters
+        let angle = Double.random(in: 0...(2.0 * .pi))
+        let dLat = (dist * cos(angle)) / 111_320.0
+        let cosLat = max(0.1, cos(center.latitude * .pi / 180.0))
+        let dLon = (dist * sin(angle)) / (111_320.0 * cosLat)
+        return LocationPoint(name: "隨機漫步", latitude: center.latitude + dLat, longitude: center.longitude + dLon)
+    }
+
+    @discardableResult
+    private func moveBetween(start: LocationPoint, end: LocationPoint, baseSpeed: Double) async -> Bool {
         let locA = CLLocation(latitude: start.latitude, longitude: start.longitude)
         let locB = CLLocation(latitude: end.latitude, longitude: end.longitude)
         let distance = locA.distance(from: locB)
-        guard distance > 0.5 else { return }
+        guard distance > 0.5 else { return true }
 
         let tickInterval: Double = 1.0
         var traveled: Double = 0
 
         while traveled < distance && !Task.isCancelled {
-            let speedFactor = enableBreathingSpeed ? Double.random(in: 0.85...1.15) : 1.0
-            traveled = min(distance, traveled + baseSpeed * speedFactor * tickInterval)
+            let factor = enableBreathingSpeed ? Double.random(in: 0.85...1.15) : 1.0
+            traveled = min(distance, traveled + baseSpeed * factor * tickInterval)
             let ratio = traveled / distance
 
             let lat = start.latitude + (end.latitude - start.latitude) * ratio
             let lon = start.longitude + (end.longitude - start.longitude) * ratio
-            let stepPoint = LocationPoint(name: "路線移動中", latitude: lat, longitude: lon)
+            let stepPoint = LocationPoint(name: isRandomWalking ? "隨機漫步中" : "路線移動中", latitude: lat, longitude: lon)
 
             do {
                 try await activeEngine.setLocation(latitude: lat, longitude: lon)
                 currentSimulatedPoint = stepPoint
-                statusMessage = "移動中：\(stepPoint.formattedCoordinates)"
+                statusMessage = "\(stepPoint.name)：\(stepPoint.formattedCoordinates)"
             } catch {
-                statusMessage = "路線中斷：\(error.localizedDescription)"
+                statusMessage = "移動中斷：\(error.localizedDescription)"
                 stopRouteOnly()
-                return
+                return false
             }
 
             try? await Task.sleep(nanoseconds: UInt64(tickInterval * 1_000_000_000))
         }
+        return !Task.isCancelled
     }
 }
