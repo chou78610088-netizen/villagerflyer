@@ -2,6 +2,7 @@ import Foundation
 import CoreLocation
 import Combine
 import UIKit
+import SwiftUI
 
 @MainActor
 final class LocationSimulationController: ObservableObject {
@@ -24,7 +25,9 @@ final class LocationSimulationController: ObservableObject {
         stopRouteOnly()
         do {
             try await activeEngine.setLocation(latitude: point.latitude, longitude: point.longitude)
-            currentSimulatedPoint = point
+            withAnimation(.easeOut(duration: 0.2)) {
+                currentSimulatedPoint = point
+            }
             isSimulating = true
             statusMessage = "已傳送至：\(point.name) (\(point.formattedCoordinates))"
         } catch {
@@ -115,13 +118,16 @@ final class LocationSimulationController: ObservableObject {
         let distance = locA.distance(from: locB)
         guard distance > 0.5 else { return true }
 
-        let tickInterval: Double = 1.0
+        // 每 0.2 秒更新一次（5 Hz），讓地圖移動滑順不頓挫
+        let tickInterval: Double = 0.2
+        let segmentFactor = enableBreathingSpeed ? Double.random(in: 0.90...1.10) : 1.0
+        let effectiveSpeed = baseSpeed * segmentFactor
         var traveled: Double = 0
         var consecutiveFailures = 0
 
         while traveled < distance && !Task.isCancelled {
-            let factor = enableBreathingSpeed ? Double.random(in: 0.85...1.15) : 1.0
-            traveled = min(distance, traveled + baseSpeed * factor * tickInterval)
+            let stepStart = Date()
+            traveled = min(distance, traveled + effectiveSpeed * tickInterval)
             let ratio = traveled / distance
 
             let lat = start.latitude + (end.latitude - start.latitude) * ratio
@@ -131,7 +137,9 @@ final class LocationSimulationController: ObservableObject {
             do {
                 try await activeEngine.setLocation(latitude: lat, longitude: lon)
                 consecutiveFailures = 0
-                currentSimulatedPoint = stepPoint
+                withAnimation(.linear(duration: tickInterval)) {
+                    currentSimulatedPoint = stepPoint
+                }
                 statusMessage = "\(stepPoint.name)：\(stepPoint.formattedCoordinates)"
             } catch {
                 consecutiveFailures += 1
@@ -143,7 +151,9 @@ final class LocationSimulationController: ObservableObject {
                 }
             }
 
-            try? await Task.sleep(nanoseconds: UInt64(tickInterval * 1_000_000_000))
+            let elapsed = Date().timeIntervalSince(stepStart)
+            let remaining = max(0.02, tickInterval - elapsed)
+            try? await Task.sleep(nanoseconds: UInt64(remaining * 1_000_000_000))
         }
         return !Task.isCancelled
     }
