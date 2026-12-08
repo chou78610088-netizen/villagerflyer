@@ -10,7 +10,7 @@ final class LocationSimulationController: ObservableObject {
     @Published var isRandomWalking: Bool = false
     @Published var routeProgress: Double = 0
     @Published var statusMessage: String = "尚未啟動模擬定位"
-    @Published var usePreviewEngine: Bool = true
+    @Published var usePreviewEngine: Bool = false
     @Published var enableBreathingSpeed: Bool = true
 
     private var routeTask: Task<Void, Never>?
