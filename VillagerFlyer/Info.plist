@@ -4,6 +4,8 @@
 <dict>
     <key>CFBundleDisplayName</key>
     <string>村民飛行器</string>
+    <key>UILaunchScreen</key>
+    <dict/>
     <key>NSLocationWhenInUseUsageDescription</key>
     <string>用於在地圖上顯示目前位置並對照模擬定位結果。</string>
     <key>NSLocalNetworkUsageDescription</key>
