@@ -94,9 +94,7 @@ struct MapControlView: View {
                     .background(.ultraThinMaterial, in: Capsule())
 
                     if controller.isRandomWalking || controller.isRouteRunning {
-                        Button {
-                            controller.stopRouteOnly()
-                        } label: {
+                        Button { controller.stopRouteOnly() } label: {
                             Label("停止移動", systemImage: "stop.circle.fill")
                                 .font(.caption.weight(.medium))
                                 .foregroundStyle(.red)
@@ -130,9 +128,7 @@ struct MapControlView: View {
                     VStack(alignment: .trailing, spacing: 10) {
                         Button {
                             focusCamera(on: (controller.currentSimulatedPoint ?? selectedPoint).coordinate)
-                        } label: {
-                            circleIcon("scope", color: .teal)
-                        }
+                        } label: { circleIcon("scope", color: .teal) }
                         HStack(spacing: 10) {
                             Button { showFavorites = true } label: { circleIcon("star.fill", color: .yellow) }
                             Button { showHistory = true } label: { circleIcon("clock.arrow.circlepath", color: .teal) }
@@ -194,10 +190,136 @@ struct MapControlView: View {
                                 .background(LinearGradient(colors: [.cyan, .blue], startPoint: .leading, endPoint: .trailing), in: Capsule())
                         }
 
-                        Button {
-                            Task { await controller.restoreRealLocation() }
-                        } label: {
+                        Button { Task { await controller.restoreRealLocation() } } label: {
                             Image(systemName: "location.slash.fill")
                                 .font(.system(size: 18))
                                 .foregroundStyle(.orange)
-             
+                                .frame(width: 48, height: 48)
+                                .background(Color.orange.opacity(0.18), in: Circle())
+                        }
+                    }
+                }
+                .padding(14)
+                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 24))
+                .overlay(RoundedRectangle(cornerRadius: 24).stroke(.white.opacity(0.18), lineWidth: 1))
+                .padding(.horizontal, 12)
+                .padding(.bottom, 6)
+            }
+        }
+        .sheet(isPresented: $showFavorites) {
+            PointListSheet(title: "收藏地點", points: $favorites) { p in
+                selectPoint(name: p.name, lat: p.latitude, lon: p.longitude)
+                focusCamera(on: p.coordinate)
+            }
+            .onChange(of: favorites) { _, newValue in PointListStorage.save(newValue, key: "saved_favorites_v1") }
+        }
+        .sheet(isPresented: $showHistory) {
+            PointListSheet(title: "歷史紀錄", points: $history) { p in
+                selectPoint(name: p.name, lat: p.latitude, lon: p.longitude)
+                focusCamera(on: p.coordinate)
+            }
+            .onChange(of: history) { _, newValue in PointListStorage.save(newValue, key: "saved_history_v1") }
+        }
+        .sheet(isPresented: $showRandomWalk) {
+            RandomWalkView(center: controller.currentSimulatedPoint ?? selectedPoint)
+        }
+        .sheet(isPresented: $showRoute) { RouteBuilderView(waypoints: $waypoints) }
+        .sheet(isPresented: $showSettings) { PairingSettingsView() }
+    }
+
+    private func circleIcon(_ name: String, color: Color) -> some View {
+        Image(systemName: name)
+            .font(.system(size: 17, weight: .semibold))
+            .foregroundStyle(color)
+            .frame(width: 44, height: 44)
+            .background(.ultraThinMaterial, in: Circle())
+            .overlay(Circle().stroke(.white.opacity(0.2), lineWidth: 1))
+    }
+
+    private func selectPoint(name: String, lat: Double, lon: Double) {
+        selectedPoint = LocationPoint(name: name, latitude: lat, longitude: lon)
+    }
+
+    private func focusCamera(on coord: CLLocationCoordinate2D) {
+        withAnimation(.easeInOut(duration: 0.35)) {
+            cameraPosition = .region(MKCoordinateRegion(center: coord, span: MKCoordinateSpan(latitudeDelta: 0.015, longitudeDelta: 0.015)))
+        }
+    }
+
+    private func handleSearchOrCoordinate() async {
+        let trimmed = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        let parts = trimmed.replacingOccurrences(of: "，", with: ",").split { $0 == "," || $0 == " " }
+            .compactMap { Double($0.trimmingCharacters(in: .whitespaces)) }
+        if parts.count == 2, (-90...90).contains(parts[0]), (-180...180).contains(parts[1]) {
+            selectPoint(name: "貼上座標", lat: parts[0], lon: parts[1])
+            focusCamera(on: CLLocationCoordinate2D(latitude: parts[0], longitude: parts[1]))
+            return
+        }
+        let req = MKLocalSearch.Request()
+        req.naturalLanguageQuery = trimmed
+        if let res = try? await MKLocalSearch(request: req).start(), let item = res.mapItems.first {
+            let c = item.placemark.coordinate
+            selectPoint(name: item.name ?? trimmed, lat: c.latitude, lon: c.longitude)
+            focusCamera(on: c)
+        }
+    }
+
+    private func toggleFavorite() {
+        if let idx = favorites.firstIndex(where: {
+            abs($0.latitude - selectedPoint.latitude) < 0.00001 && abs($0.longitude - selectedPoint.longitude) < 0.00001
+        }) {
+            favorites.remove(at: idx)
+        } else {
+            favorites.insert(selectedPoint, at: 0)
+        }
+        PointListStorage.save(favorites, key: "saved_favorites_v1")
+    }
+
+    private func addToHistory(_ point: LocationPoint) {
+        history.removeAll { abs($0.latitude - point.latitude) < 0.00001 && abs($0.longitude - point.longitude) < 0.00001 }
+        history.insert(point, at: 0)
+        if history.count > 30 { history = Array(history.prefix(30)) }
+        PointListStorage.save(history, key: "saved_history_v1")
+    }
+}
+
+private struct PointListSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let title: String
+    @Binding var points: [LocationPoint]
+    let onSelect: (LocationPoint) -> Void
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if points.isEmpty {
+                    Text("目前沒有紀錄").foregroundStyle(.secondary)
+                } else {
+                    ForEach(points) { point in
+                        Button { onSelect(point); dismiss() } label: {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(point.name).font(.headline).foregroundStyle(.primary)
+                                Text(point.formattedCoordinates).font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                    .onDelete { points.remove(atOffsets: $0) }
+                }
+            }
+            .navigationTitle(title)
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("完成") { dismiss() } } }
+        }
+    }
+}
+
+private enum PointListStorage {
+    static func save(_ items: [LocationPoint], key: String) {
+        if let data = try? JSONEncoder().encode(items) { UserDefaults.standard.set(data, forKey: key) }
+    }
+    static func load(key: String) -> [LocationPoint] {
+        guard let data = UserDefaults.standard.data(forKey: key),
+              let items = try? JSONDecoder().decode([LocationPoint].self, from: data) else { return [] }
+        return items
+    }
+}
