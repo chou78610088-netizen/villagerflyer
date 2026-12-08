@@ -68,19 +68,39 @@ final class RemoteXPCLocationEngine: LocationSimulationEngine {
         try await withCheckedThrowingContinuation { continuation in
             queue.async {
                 do {
-                    try self.ensureConnected()
-                    guard let sim = self.locationSimHandle else {
-                        throw EngineError.serviceCreateFailed
-                    }
-                    if let err = location_simulation_set(sim, latitude, longitude) {
-                        idevice_error_free(err)
-                        self.cleanup()
-                        throw EngineError.locationSetFailed
-                    }
+                    try self.setLocationWithRetry(latitude: latitude, longitude: longitude)
                     continuation.resume()
                 } catch {
                     continuation.resume(throwing: error)
                 }
+            }
+        }
+    }
+
+    private func setLocationWithRetry(latitude: Double, longitude: Double) throws {
+        for attempt in 0..<2 {
+            do {
+                try self.ensureConnected()
+                guard let sim = self.locationSimHandle else {
+                    throw EngineError.serviceCreateFailed
+                }
+                if let err = location_simulation_set(sim, latitude, longitude) {
+                    idevice_error_free(err)
+                    self.cleanup()
+                    if attempt == 0 {
+                        Thread.sleep(forTimeInterval: 0.35)
+                        continue
+                    }
+                    throw EngineError.locationSetFailed
+                }
+                return
+            } catch {
+                self.cleanup()
+                if attempt == 0 {
+                    Thread.sleep(forTimeInterval: 0.35)
+                    continue
+                }
+                throw error
             }
         }
     }
