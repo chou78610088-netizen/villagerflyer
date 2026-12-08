@@ -1,6 +1,7 @@
 import Foundation
 import CoreLocation
 import Combine
+import UIKit
 
 @MainActor
 final class LocationSimulationController: ObservableObject {
@@ -51,6 +52,7 @@ final class LocationSimulationController: ObservableObject {
         stopRouteOnly()
         isRouteRunning = true
         isSimulating = true
+        UIApplication.shared.isIdleTimerDisabled = true
 
         routeTask = Task {
             repeat {
@@ -63,7 +65,7 @@ final class LocationSimulationController: ObservableObject {
             } while loop && !Task.isCancelled
 
             if !Task.isCancelled {
-                isRouteRunning = false
+                stopRouteOnly()
                 statusMessage = "路線模擬已完成"
             }
         }
@@ -75,6 +77,7 @@ final class LocationSimulationController: ObservableObject {
         stopRouteOnly()
         isRandomWalking = true
         isSimulating = true
+        UIApplication.shared.isIdleTimerDisabled = true
 
         routeTask = Task {
             var current = currentSimulatedPoint ?? center
@@ -93,6 +96,7 @@ final class LocationSimulationController: ObservableObject {
         isRouteRunning = false
         isRandomWalking = false
         routeProgress = 0
+        UIApplication.shared.isIdleTimerDisabled = false
     }
 
     private func randomPoint(around center: LocationPoint, radiusMeters: Double) -> LocationPoint {
@@ -113,6 +117,7 @@ final class LocationSimulationController: ObservableObject {
 
         let tickInterval: Double = 1.0
         var traveled: Double = 0
+        var consecutiveFailures = 0
 
         while traveled < distance && !Task.isCancelled {
             let factor = enableBreathingSpeed ? Double.random(in: 0.85...1.15) : 1.0
@@ -125,12 +130,17 @@ final class LocationSimulationController: ObservableObject {
 
             do {
                 try await activeEngine.setLocation(latitude: lat, longitude: lon)
+                consecutiveFailures = 0
                 currentSimulatedPoint = stepPoint
                 statusMessage = "\(stepPoint.name)：\(stepPoint.formattedCoordinates)"
             } catch {
-                statusMessage = "移動中斷：\(error.localizedDescription)"
-                stopRouteOnly()
-                return false
+                consecutiveFailures += 1
+                statusMessage = "連線重試中 (\(consecutiveFailures)/3)..."
+                if consecutiveFailures >= 3 {
+                    statusMessage = "移動中斷：\(error.localizedDescription)"
+                    stopRouteOnly()
+                    return false
+                }
             }
 
             try? await Task.sleep(nanoseconds: UInt64(tickInterval * 1_000_000_000))
