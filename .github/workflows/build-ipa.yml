@@ -8,6 +8,8 @@ on:
 jobs:
   build-ipa:
     runs-on: macos-15-intel
+    permissions:
+      contents: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -18,7 +20,6 @@ jobs:
           unzip -q idevice-xcframework-v0.1.68.zip
           mkdir -p Frameworks
           mv swift/IDevice.xcframework Frameworks/
-                    find Frameworks/IDevice.xcframework/ios-arm64 -name "idevice.h" -exec grep -n -A 10 "tunnel_create_rppairing(" {} + ; find Frameworks/IDevice.xcframework/ios-arm64 -name "idevice.h" -exec grep -n -E "void (idevice_error|rp_pairing_file|remote_server|adapter|rsd_handshake)_free" {} + || true
 
       - name: Install XcodeGen
         run: brew install xcodegen
@@ -49,3 +50,16 @@ jobs:
         with:
           name: VillagerFlyer-IPA
           path: build/VillagerFlyer-unsigned.ipa
+
+      - name: Publish Public Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view latest >/dev/null 2>&1; then
+            gh release upload latest build/VillagerFlyer-unsigned.ipa --clobber
+            gh release edit latest --title "村民飛行器 最新版" --notes "自動編譯版本（Commit: ${{ github.sha }}）"
+          else
+            gh release create latest build/VillagerFlyer-unsigned.ipa \
+              --title "村民飛行器 最新版" \
+              --notes "自動編譯版本（Commit: ${{ github.sha }}）"
+          fi
