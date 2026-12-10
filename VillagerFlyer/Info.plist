@@ -8,6 +8,8 @@
     <dict/>
     <key>NSLocationWhenInUseUsageDescription</key>
     <string>用於在地圖上顯示目前位置並對照模擬定位結果。</string>
+    <key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+    <string>用於切換到其他 App 或遊戲時，在背景持續更新隨機漫步與路線模擬座標。</string>
     <key>NSLocalNetworkUsageDescription</key>
     <string>用於透過本機迴路與裝置開發者服務建立連線。</string>
     <key>UIBackgroundModes</key>
