@@ -2,7 +2,44 @@ import Foundation
 import CoreLocation
 import Combine
 import UIKit
-import SwiftUI
+
+private final class BackgroundLocationKeepAlive: NSObject, CLLocationManagerDelegate {
+    private let manager = CLLocationManager()
+    private var isRunning = false
+
+    override init() {
+        super.init()
+        manager.delegate = self
+        manager.desiredAccuracy = kCLLocationAccuracyThreeKilometers
+        manager.distanceFilter = kCLDistanceFilterNone
+        manager.pausesLocationUpdatesAutomatically = false
+        manager.allowsBackgroundLocationUpdates = true
+        manager.showsBackgroundLocationIndicator = true
+    }
+
+    func start() {
+        let status = manager.authorizationStatus
+        if status == .notDetermined {
+            manager.requestAlwaysAuthorization()
+        }
+        guard !isRunning else { return }
+        isRunning = true
+        manager.startUpdatingLocation()
+    }
+
+    func stop() {
+        guard isRunning else { return }
+        isRunning = false
+        manager.stopUpdatingLocation()
+    }
+
+    func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        let status = manager.authorizationStatus
+        if isRunning && (status == .authorizedAlways || status == .authorizedWhenInUse) {
+            manager.startUpdatingLocation()
+        }
+    }
+}
 
 @MainActor
 final class LocationSimulationController: ObservableObject {
@@ -16,18 +53,19 @@ final class LocationSimulationController: ObservableObject {
     @Published var enableBreathingSpeed: Bool = true
 
     private var routeTask: Task<Void, Never>?
+    private let liveEngine = RemoteXPCLocationEngine()
+    private let previewEngine = PreviewSimulationEngine()
+    private let backgroundKeepAlive = BackgroundLocationKeepAlive()
 
     private var activeEngine: LocationSimulationEngine {
-        usePreviewEngine ? PreviewSimulationEngine() : RemoteXPCLocationEngine()
+        usePreviewEngine ? previewEngine : liveEngine
     }
 
     func teleport(to point: LocationPoint) async {
         stopRouteOnly()
         do {
             try await activeEngine.setLocation(latitude: point.latitude, longitude: point.longitude)
-            withAnimation(.easeOut(duration: 0.2)) {
-                currentSimulatedPoint = point
-            }
+            currentSimulatedPoint = point
             isSimulating = true
             statusMessage = "已傳送至：\(point.name) (\(point.formattedCoordinates))"
         } catch {
@@ -56,6 +94,7 @@ final class LocationSimulationController: ObservableObject {
         isRouteRunning = true
         isSimulating = true
         UIApplication.shared.isIdleTimerDisabled = true
+        backgroundKeepAlive.start()
 
         routeTask = Task {
             repeat {
@@ -68,7 +107,9 @@ final class LocationSimulationController: ObservableObject {
             } while loop && !Task.isCancelled
 
             if !Task.isCancelled {
-                stopRouteOnly()
+                isRouteRunning = false
+                UIApplication.shared.isIdleTimerDisabled = false
+                backgroundKeepAlive.stop()
                 statusMessage = "路線模擬已完成"
             }
         }
@@ -81,6 +122,7 @@ final class LocationSimulationController: ObservableObject {
         isRandomWalking = true
         isSimulating = true
         UIApplication.shared.isIdleTimerDisabled = true
+        backgroundKeepAlive.start()
 
         routeTask = Task {
             var current = currentSimulatedPoint ?? center
@@ -100,6 +142,7 @@ final class LocationSimulationController: ObservableObject {
         isRandomWalking = false
         routeProgress = 0
         UIApplication.shared.isIdleTimerDisabled = false
+        backgroundKeepAlive.stop()
     }
 
     private func randomPoint(around center: LocationPoint, radiusMeters: Double) -> LocationPoint {
@@ -118,16 +161,13 @@ final class LocationSimulationController: ObservableObject {
         let distance = locA.distance(from: locB)
         guard distance > 0.5 else { return true }
 
-        // 每 0.2 秒更新一次（5 Hz），讓地圖移動滑順不頓挫
         let tickInterval: Double = 0.2
-        let segmentFactor = enableBreathingSpeed ? Double.random(in: 0.90...1.10) : 1.0
-        let effectiveSpeed = baseSpeed * segmentFactor
         var traveled: Double = 0
-        var consecutiveFailures = 0
+        var consecutiveErrors = 0
 
         while traveled < distance && !Task.isCancelled {
-            let stepStart = Date()
-            traveled = min(distance, traveled + effectiveSpeed * tickInterval)
+            let factor = enableBreathingSpeed ? Double.random(in: 0.85...1.15) : 1.0
+            traveled = min(distance, traveled + baseSpeed * factor * tickInterval)
             let ratio = traveled / distance
 
             let lat = start.latitude + (end.latitude - start.latitude) * ratio
@@ -136,24 +176,19 @@ final class LocationSimulationController: ObservableObject {
 
             do {
                 try await activeEngine.setLocation(latitude: lat, longitude: lon)
-                consecutiveFailures = 0
-                withAnimation(.linear(duration: tickInterval)) {
-                    currentSimulatedPoint = stepPoint
-                }
+                consecutiveErrors = 0
+                currentSimulatedPoint = stepPoint
                 statusMessage = "\(stepPoint.name)：\(stepPoint.formattedCoordinates)"
             } catch {
-                consecutiveFailures += 1
-                statusMessage = "連線重試中 (\(consecutiveFailures)/3)..."
-                if consecutiveFailures >= 3 {
+                consecutiveErrors += 1
+                if consecutiveErrors >= 3 {
                     statusMessage = "移動中斷：\(error.localizedDescription)"
                     stopRouteOnly()
                     return false
                 }
             }
 
-            let elapsed = Date().timeIntervalSince(stepStart)
-            let remaining = max(0.02, tickInterval - elapsed)
-            try? await Task.sleep(nanoseconds: UInt64(remaining * 1_000_000_000))
+            try? await Task.sleep(nanoseconds: UInt64(tickInterval * 1_000_000_000))
         }
         return !Task.isCancelled
     }
