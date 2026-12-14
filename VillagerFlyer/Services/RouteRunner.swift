@@ -145,7 +145,10 @@ final class LocationSimulationController: ObservableObject {
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 200_000_000)
                 if Task.isCancelled { break }
-                try? await activeEngine.setLocation(latitude: point.latitude, longitude: point.longitude)
+                // 加上幾公尺的微小抖動，避免 iOS 把相同座標視為無變化而還原真實位置。
+                let jitterLat = Double.random(in: -0.00003...0.00003)
+                let jitterLon = Double.random(in: -0.00003...0.00003)
+                try? await activeEngine.setLocation(latitude: point.latitude + jitterLat, longitude: point.longitude + jitterLon)
             }
         }
     }
