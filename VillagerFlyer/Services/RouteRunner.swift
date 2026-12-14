@@ -143,7 +143,7 @@ final class LocationSimulationController: ObservableObject {
         backgroundKeepAlive.start()
         teleportKeepAliveTask = Task {
             while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                try? await Task.sleep(nanoseconds: 200_000_000)
                 if Task.isCancelled { break }
                 try? await activeEngine.setLocation(latitude: point.latitude, longitude: point.longitude)
             }
