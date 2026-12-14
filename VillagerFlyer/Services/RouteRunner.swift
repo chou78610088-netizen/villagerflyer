@@ -53,6 +53,7 @@ final class LocationSimulationController: ObservableObject {
     @Published var enableBreathingSpeed: Bool = true
 
     private var routeTask: Task<Void, Never>?
+    private var teleportKeepAliveTask: Task<Void, Never>?
     private let liveEngine = RemoteXPCLocationEngine()
     private let previewEngine = PreviewSimulationEngine()
     private let backgroundKeepAlive = BackgroundLocationKeepAlive()
@@ -68,6 +69,7 @@ final class LocationSimulationController: ObservableObject {
             currentSimulatedPoint = point
             isSimulating = true
             statusMessage = "已傳送至：\(point.name) (\(point.formattedCoordinates))"
+            startTeleportKeepAlive(point: point)
         } catch {
             statusMessage = "傳送失敗：\(error.localizedDescription)"
         }
@@ -135,9 +137,24 @@ final class LocationSimulationController: ObservableObject {
         }
     }
 
+    // iOS 會還原只送一次的模擬位置，單點傳送需定期重送同座標維持。
+    private func startTeleportKeepAlive(point: LocationPoint) {
+        teleportKeepAliveTask?.cancel()
+        backgroundKeepAlive.start()
+        teleportKeepAliveTask = Task {
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                if Task.isCancelled { break }
+                try? await activeEngine.setLocation(latitude: point.latitude, longitude: point.longitude)
+            }
+        }
+    }
+
     func stopRouteOnly() {
         routeTask?.cancel()
         routeTask = nil
+        teleportKeepAliveTask?.cancel()
+        teleportKeepAliveTask = nil
         isRouteRunning = false
         isRandomWalking = false
         routeProgress = 0
